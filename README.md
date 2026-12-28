@@ -30,7 +30,45 @@ See [`docs/heiland-com1-protocol.md`](docs/heiland-com1-protocol.md) for the ful
 
 Heiland `COM 1` runs at a non-standard `62500` bps (`8N1`, no flow control). On Linux, `src/serial/port.ts` configures this via `termios2` (`TCGETS2` / `TCSETS2` with `BOTHER`) and resets back to standard `B57600` before invoking GNU `stty` so repeated runs succeed cleanly.
 
-## Clean Installation (Raspberry Pi OS 64-bit)
+## Clean Installation (Raspberry Pi OS Lite 64-bit)
+
+Flash **Raspberry Pi OS Lite (64-bit)** using Raspberry Pi Imager (enable SSH + 2.4 GHz Wi-Fi), boot the Pi, SSH in, and run the idempotent installer:
+
+```bash
+# Quick one-liner
+curl -fsSL https://raw.githubusercontent.com/neg-dev-admin/neg-dev-heiland/main/scripts/install.sh | sudo bash
+
+# Or clone and run
+git clone https://github.com/neg-dev-admin/neg-dev-heiland.git
+cd neg-dev-heiland
+sudo ./scripts/install.sh
+```
+
+What `scripts/install.sh` configures:
+- Installs `git`, `curl`, `ca-certificates`, `avahi-daemon` (for `<hostname>.local` mDNS), and `nodejs`/`npm` if needed (`>= 20`).
+- Clones/updates the repo in `/opt/neg-dev-heiland`, runs `npm ci`, builds, runs unit tests, and prunes dev dependencies.
+- Enables the PL011 hardware UART (`/dev/ttyAMA0`, `0.00%` error at `62500` bps), disables Bluetooth UART contention, turns off the green ACT LED for darkroom safety, and enables the hardware watchdog in `/boot/firmware/config.txt`.
+- Disables the Linux serial login console on UART and configures volatile RAM `journald` logs + disables swap.
+- Installs and enables `neg-dev-heiland.service` under `systemd` (`sudo journalctl -u neg-dev-heiland -f`).
+
+Optional overrides: set `KEEP_LED=1`, `KEEP_BT=1`, `INSTALL_DIR=...`, `SERVICE_USER=...`, or `BRANCH=...` before running `install.sh`.
+
+### Read-Only Appliance Mode (Power-Cut Protection)
+
+Once setup and testing are complete, lock the SD card against unclean darkroom power cuts with OverlayFS:
+
+```bash
+sudo /opt/neg-dev-heiland/scripts/readonly.sh status
+sudo /opt/neg-dev-heiland/scripts/readonly.sh enable && sudo reboot
+```
+
+To make future software updates:
+
+```bash
+sudo /opt/neg-dev-heiland/scripts/readonly.sh disable && sudo reboot
+```
+
+### Manual / Development Run
 
 ```bash
 git clone https://github.com/neg-dev-admin/neg-dev-heiland.git

@@ -1,0 +1,19 @@
+[Unit]
+Description=neg.dev Heiland Splitgrade RS-232 Bridge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__SERVICE_USER__
+SupplementaryGroups=dialout gpio
+WorkingDirectory=__INSTALL_DIR__
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node __INSTALL_DIR__/dist/index.js sniff --no-display --no-buttons --log-dir /tmp/neg-dev-heiland-captures
+Restart=always
+RestartSec=2
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
