@@ -432,10 +432,19 @@ test('HeilandDialogTracker handles Zone bar without false EXPOSURE START and tra
 test('HeilandDialogTracker detects Pin-3-only exposure pause when countdown ticks stop', async () => {
   const events: DialogEvent[] = [];
   const exposures: ExposureRecord[] = [];
+  let resolvePaused!: () => void;
+  const pausedPromise = new Promise<void>((resolve) => {
+    resolvePaused = resolve;
+  });
   const tracker = new HeilandDialogTracker({
     pauseTimeoutMs: 60,
     onDialog: (ev) => events.push(ev),
-    onExposure: (rec) => exposures.push(rec),
+    onExposure: (rec) => {
+      exposures.push(rec);
+      if (rec.status === 'paused') {
+        resolvePaused();
+      }
+    },
   });
 
   tracker.onControllerFrame(Buffer.from('T2.40G 3.5B0'), 1000);
@@ -450,7 +459,17 @@ test('HeilandDialogTracker detects Pin-3-only exposure pause when countdown tick
   tracker.onControllerFrame(Buffer.from('T2.32'), 1280);
   tracker.onControllerFrame(Buffer.from('T2.24'), 1360);
 
-  await new Promise((resolve) => setTimeout(resolve, 120));
+  let timeoutId!: NodeJS.Timeout;
+  try {
+    await Promise.race([
+      pausedPromise,
+      new Promise<void>((_, reject) => {
+        timeoutId = setTimeout(() => reject(new Error('Timed out waiting for pause detection')), 1500);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
   assert.equal(tracker.getState().mode, 'paused');
   assert.equal(exposures.length, 1);
