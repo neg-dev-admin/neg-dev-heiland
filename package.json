@@ -1,0 +1,31 @@
+{
+  "name": "neg-dev-heiland",
+  "version": "0.1.0",
+  "description": "Heiland Splitgrade COM 1 RS-232 sniffer and neg.dev darkroom bridge for Raspberry Pi",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/neg-dev-admin/neg-dev-heiland.git"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "test": "npm run build && node --test dist/protocol/heiland.test.js",
+    "start": "node dist/index.js sniff",
+    "sniff": "node dist/index.js sniff",
+    "hello": "node dist/index.js hello",
+    "preview": "npm run build && node dist/index.js hello --preview",
+    "preview:sniff": "npm run build && node dist/index.js sniff --preview",
+    "deploy": "npm run build && rsync -avz --delete --exclude node_modules --exclude .git --exclude captures ./ ${PI_HOST:-pi}:${PI_DIR:-~/neg-dev-heiland}/",
+    "pi:install": "ssh ${PI_HOST:-pi} 'cd ${PI_DIR:-~/neg-dev-heiland} && npm install --omit=dev'",
+    "pi:run": "npm run deploy && ssh ${PI_HOST:-pi} 'cd ${PI_DIR:-~/neg-dev-heiland} && node dist/index.js sniff'",
+    "pi:sniff": "npm run deploy && ssh -t ${PI_HOST:-pi} 'cd ${PI_DIR:-~/neg-dev-heiland} && node dist/index.js sniff'"
+  },
+  "dependencies": {
+    "koffi": "^2.9.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0"
+  }
+}
