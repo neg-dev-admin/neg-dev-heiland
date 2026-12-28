@@ -30,27 +30,90 @@ See [`docs/heiland-com1-protocol.md`](docs/heiland-com1-protocol.md) for the ful
 
 Heiland `COM 1` runs at a non-standard `62500` bps (`8N1`, no flow control). On Linux, `src/serial/port.ts` configures this via `termios2` (`TCGETS2` / `TCSETS2` with `BOTHER`) and resets back to standard `B57600` before invoking GNU `stty` so repeated runs succeed cleanly.
 
-## Clean Installation (Raspberry Pi OS Lite 64-bit)
+## Installation (Fresh Raspberry Pi)
 
-Flash **Raspberry Pi OS Lite (64-bit)** using Raspberry Pi Imager (enable SSH + 2.4 GHz Wi-Fi), boot the Pi, SSH in, and run the idempotent installer:
+1. **Flash the microSD card** using Raspberry Pi Imager:
+   - Choose **Raspberry Pi OS Lite (64-bit)** (a high-endurance microSD card is recommended for darkroom reliability).
+   - Set a hostname (for example, `heiland`), username, and password.
+   - Configure **2.4 GHz Wi-Fi** (Raspberry Pi Zero 2 W only supports 2.4 GHz).
+   - Enable **SSH** and paste the **full** public key line (including the `ssh-ed25519 ` prefix and trailing comment, if any).
+
+2. **Boot and SSH into the Pi:**
+   ```bash
+   ssh <user>@<hostname>.local
+   ```
+   If mDNS or IPv6 does not resolve on your network, connect directly over IPv4:
+   ```bash
+   ssh -4 <user>@<pi-ip>
+   ```
+
+3. **Run the idempotent installer:**
+   ```bash
+   # Quick one-liner
+   sudo -v && curl -fsSL https://raw.githubusercontent.com/neg-dev-admin/neg-dev-heiland/main/scripts/install.sh | sudo bash
+
+   # Or clone and run
+   git clone https://github.com/neg-dev-admin/neg-dev-heiland.git
+   cd neg-dev-heiland
+   sudo ./scripts/install.sh
+   ```
+
+   What `scripts/install.sh` configures:
+   - Installs minimal system packages with `--no-install-recommends` (`git`, `curl`, `ca-certificates`, `avahi-daemon`, `xz-utils`).
+   - Installs Node.js 22 LTS from official `nodejs.org` binaries (with SHA-256 verification) if `node >= 20` / `npm` is not already present — avoiding Debian's 500+ package `npm` dependency tree.
+   - Clones or updates the repo in `/opt/neg-dev-heiland`, runs `npm ci`, builds, runs unit tests, and prunes dev dependencies.
+   - Enables the PL011 hardware UART (`/dev/ttyAMA0`, `0.00%` error at `62500` bps), disables Bluetooth UART contention, turns off the green ACT LED for darkroom safety, and enables the hardware watchdog in `/boot/firmware/config.txt`.
+   - Disables the Linux serial login console on UART and configures volatile RAM `journald` logs + disables swap.
+   - Installs and enables `neg-dev-heiland.service` under `systemd` with the local admin UI at `http://<hostname>.local:3030`.
+
+   Optional environment overrides before running `install.sh`: `KEEP_LED=1`, `KEEP_BT=1`, `INSTALL_DIR=...`, `SERVICE_USER=...`, or `BRANCH=...`.
+
+4. **Reboot** to activate the PL011 UART, darkroom LED setting, and hardware watchdog:
+   ```bash
+   sudo reboot
+   ```
+
+5. **Open the Local Admin UI & Pair:** browse to `http://<hostname>.local:3030` (or `http://<pi-ip>:3030`) to verify telemetry, run the built-in simulator, or pair the bridge with `neg.dev`.
+
+## Updating an Existing Pi Device
+
+Re-running `scripts/install.sh` acts as an idempotent updater: it preserves your pairing and settings in `/var/lib/neg-dev-heiland/config.json` (and `/boot/firmware/negdev-bridge.json` seed), fetches the latest `main` branch, runs `npm ci`, builds, executes unit tests, prunes dev dependencies, refreshes `neg-dev-heiland.service`, and restarts the service automatically. No reboot is required unless boot configuration changed.
+
+### Standard (Writable) Mode
 
 ```bash
-# Quick one-liner
-sudo -v && curl -fsSL https://raw.githubusercontent.com/neg-dev-admin/neg-dev-heiland/main/scripts/install.sh | sudo bash
+# Run the installed copy
+sudo /opt/neg-dev-heiland/scripts/install.sh
 
-# Or clone and run
-git clone https://github.com/neg-dev-admin/neg-dev-heiland.git
-cd neg-dev-heiland
-sudo ./scripts/install.sh
+# Or fetch and run the latest installer directly from GitHub
+sudo -v && curl -fsSL https://raw.githubusercontent.com/neg-dev-admin/neg-dev-heiland/main/scripts/install.sh | sudo bash
 ```
 
-What `scripts/install.sh` configures:
-- Installs minimal system packages with `--no-install-recommends` (`git`, `curl`, `ca-certificates`, `avahi-daemon`, `xz-utils`).
-- Installs Node.js 22 LTS from official `nodejs.org` binaries (with SHA-256 verification) if `node >= 20` / `npm` is not already present — avoiding Debian's 500+ package `npm` dependency tree.
-- Clones/updates the repo in `/opt/neg-dev-heiland`, runs `npm ci`, builds, runs unit tests, and prunes dev dependencies.
-- Enables the PL011 hardware UART (`/dev/ttyAMA0`, `0.00%` error at `62500` bps), disables Bluetooth UART contention, turns off the green ACT LED for darkroom safety, and enables the hardware watchdog in `/boot/firmware/config.txt`.
-- Disables the Linux serial login console on UART and configures volatile RAM `journald` logs + disables swap.
-- Installs and enables `neg-dev-heiland.service` under `systemd` (`sudo journalctl -u neg-dev-heiland -f`) with the local admin UI at `http://<hostname>.local:3030`.
+### When Read-Only Appliance Mode (`OverlayFS`) Is Enabled
+
+The installer refuses to run while `OverlayFS` is active so updates are never silently lost on reboot. Temporarily unlock the filesystem around the update:
+
+```bash
+# 1. Check current mode
+sudo /opt/neg-dev-heiland/scripts/readonly.sh status
+
+# 2. Disable read-only mode and reboot
+sudo /opt/neg-dev-heiland/scripts/readonly.sh disable && sudo reboot
+
+# 3. After rebooting, run the update
+sudo /opt/neg-dev-heiland/scripts/install.sh
+
+# 4. Re-enable read-only appliance mode and reboot
+sudo /opt/neg-dev-heiland/scripts/readonly.sh enable && sudo reboot
+```
+
+### Service Management & Logs
+
+```bash
+sudo systemctl status neg-dev-heiland
+sudo journalctl -u neg-dev-heiland -f
+sudo systemctl restart neg-dev-heiland
+```
 
 ## Local Admin Web UI (`http://<hostname>.local:3030`)
 
@@ -67,9 +130,7 @@ To preview the UI on macOS or Linux without serial hardware:
 npm run build && node dist/index.js sniff --no-display --no-buttons --simulate-only
 ```
 
-Optional overrides: set `KEEP_LED=1`, `KEEP_BT=1`, `INSTALL_DIR=...`, `SERVICE_USER=...`, or `BRANCH=...` before running `install.sh`.
-
-### Read-Only Appliance Mode (Power-Cut Protection)
+## Read-Only Appliance Mode (Power-Cut Protection)
 
 Once setup and testing are complete, lock the SD card against unclean darkroom power cuts with OverlayFS:
 
@@ -78,11 +139,7 @@ sudo /opt/neg-dev-heiland/scripts/readonly.sh status
 sudo /opt/neg-dev-heiland/scripts/readonly.sh enable && sudo reboot
 ```
 
-To make future software updates:
-
-```bash
-sudo /opt/neg-dev-heiland/scripts/readonly.sh disable && sudo reboot
-```
+See [When Read-Only Appliance Mode (`OverlayFS`) Is Enabled](#when-read-only-appliance-mode-overlayfs-is-enabled) above when installing future updates.
 
 ### Manual / Development Run
 

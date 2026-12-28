@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+main() {
 REPO_URL="${REPO_URL:-https://github.com/neg-dev-admin/neg-dev-heiland.git}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/neg-dev-heiland}"
 BRANCH="${BRANCH:-main}"
@@ -10,6 +11,15 @@ KEEP_BT="${KEEP_BT:-0}"
 if [[ "${EUID}" -ne 0 ]]; then
   echo "Error: please run as root (e.g. sudo ./scripts/install.sh)" >&2
   exit 1
+fi
+
+if [[ "${ALLOW_OVERLAYFS:-0}" != "1" ]] && command -v raspi-config >/dev/null 2>&1; then
+  if [[ "$(raspi-config nonint get_overlay_now 2>/dev/null || echo 1)" == "0" ]]; then
+    echo "Error: Read-only OverlayFS is currently active; changes would be lost on reboot." >&2
+    echo "Run: sudo ${INSTALL_DIR}/scripts/readonly.sh disable && sudo reboot" >&2
+    echo "Then re-run this script, and re-enable read-only mode afterwards." >&2
+    exit 1
+  fi
 fi
 
 if [[ -n "${SERVICE_USER:-}" ]]; then
@@ -112,9 +122,9 @@ echo "    Using Node.js $(node -v) at ${NODE_BIN}"
 
 echo "==> Fetching source into ${INSTALL_DIR}..."
 if [[ -d "${INSTALL_DIR}/.git" ]]; then
-  git -C "${INSTALL_DIR}" fetch origin "${BRANCH}"
-  git -C "${INSTALL_DIR}" checkout -B "${BRANCH}" "origin/${BRANCH}"
-  git -C "${INSTALL_DIR}" reset --hard "origin/${BRANCH}"
+  git -c safe.directory="${INSTALL_DIR}" -C "${INSTALL_DIR}" fetch origin "${BRANCH}"
+  git -c safe.directory="${INSTALL_DIR}" -C "${INSTALL_DIR}" checkout -B "${BRANCH}" "origin/${BRANCH}"
+  git -c safe.directory="${INSTALL_DIR}" -C "${INSTALL_DIR}" reset --hard "origin/${BRANCH}"
 else
   mkdir -p "$(dirname "${INSTALL_DIR}")"
   git clone --branch "${BRANCH}" --depth 1 "${REPO_URL}" "${INSTALL_DIR}"
@@ -240,7 +250,7 @@ HOSTNAME_SHORT="$(hostname -s)"
 echo ""
 echo "==> Install complete!"
 echo "    Service:    neg-dev-heiland.service (enabled)"
-echo "    Config:     ${BRIDGE_CONFIG}"
+echo "    Config:     /var/lib/neg-dev-heiland/config.json (seed: ${BRIDGE_CONFIG})"
 echo "    Logs:       sudo journalctl -u neg-dev-heiland -f"
 echo "    Read-only:  sudo ${INSTALL_DIR}/scripts/readonly.sh status"
 echo "    mDNS host:  ${HOSTNAME_SHORT}.local"
@@ -254,3 +264,6 @@ else
   systemctl restart neg-dev-heiland.service
   echo "    Service restarted and running."
 fi
+}
+
+main "$@"
