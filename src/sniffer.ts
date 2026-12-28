@@ -1,5 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  buildLiveState,
+  NegDevCloudClient,
+} from './bridge/cloudClient.js';
+import {
+  DEFAULT_WEB_PORT,
+  detectHardwareSerial,
+  loadBridgeConfig,
+} from './bridge/config.js';
+import { runSimulationScenario, type SimulationScenario } from './bridge/simulator.js';
 import { MonoCanvas, type Rotation } from './display/canvas.js';
 import {
   DisplayUpdater,
@@ -25,6 +35,7 @@ import {
   type CapturedFrame,
   type Framing,
 } from './serial/port.js';
+import { LocalAdminServer } from './web/server.js';
 
 export interface PortSpec {
   device: string;
@@ -41,6 +52,9 @@ export interface SniffOptions {
   durationSec: number | null;
   useDisplay: boolean;
   useButtons: boolean;
+  useWeb: boolean;
+  webPort: number;
+  simulateOnly: boolean;
   rawMode: boolean;
   preview: boolean;
   logDir: string;
@@ -106,6 +120,9 @@ export function parseSniffArgs(argv: string[]): SniffOptions {
   let durationSec: number | null = null;
   let useDisplay = true;
   let useButtons = true;
+  let useWeb = true;
+  let webPort = DEFAULT_WEB_PORT;
+  let simulateOnly = false;
   let rawMode = false;
   let preview = false;
   let logDir = path.resolve(process.cwd(), 'captures');
@@ -158,6 +175,16 @@ export function parseSniffArgs(argv: string[]): SniffOptions {
       useDisplay = false;
     } else if (arg === '--no-buttons') {
       useButtons = false;
+    } else if (arg === '--no-web') {
+      useWeb = false;
+    } else if (arg === '--web-port' && argv[i + 1]) {
+      const val = Number(argv[++i]);
+      if (!Number.isInteger(val) || val < 1 || val > 65535) {
+        throw new Error(`Invalid --web-port "${val}". Expected 1-65535.`);
+      }
+      webPort = val;
+    } else if (arg === '--simulate-only') {
+      simulateOnly = true;
     } else if (arg === '--raw') {
       rawMode = true;
     } else if (arg === '--preview') {
@@ -175,6 +202,9 @@ export function parseSniffArgs(argv: string[]): SniffOptions {
     durationSec,
     useDisplay,
     useButtons,
+    useWeb,
+    webPort,
+    simulateOnly,
     rawMode,
     preview,
     logDir,
@@ -282,17 +312,60 @@ export async function runSniffer(options: SniffOptions): Promise<void> {
     console.log(line);
   };
 
-  const portStats = new Map<string, { bytes: number; frames: number }>();
+  const portStats = new Map<string, { bytes: number; frames: number; errorCount: number }>();
   for (const spec of options.ports) {
-    portStats.set(`${spec.device}|${spec.label}`, { bytes: 0, frames: 0 });
+    portStats.set(`${spec.device}|${spec.label}`, { bytes: 0, frames: 0, errorCount: 0 });
   }
+  let totalErrors = 0;
+  let exposureStartedAtIso: string | null = null;
+  let activePlannedTimeSec: number | null = null;
+  let cancelSimulation: (() => void) | null = null;
+  const stopSimulation = (): void => {
+    if (cancelSimulation) {
+      const cancel = cancelSimulation;
+      cancelSimulation = null;
+      cancel();
+    }
+  };
+
+  const { path: configPath, config: loadedConfig } = loadBridgeConfig();
+  const serialNumber = detectHardwareSerial();
+  const effectiveWebPort = options.webPort || loadedConfig.webPort || DEFAULT_WEB_PORT;
+  const effectiveConfig = { ...loadedConfig, webPort: effectiveWebPort };
 
   let buttons: BonnetButtons | null = null;
   const display = options.useDisplay
     ? new DisplayUpdater({ driver: options.driver, rotate: options.rotate })
     : null;
+  let webServer: LocalAdminServer | null = null;
+  let trackerRef: HeilandDialogTracker | null = null;
+
+  const cloudClient = new NegDevCloudClient({
+    configPath,
+    config: effectiveConfig,
+    serialNumber,
+    getLiveState: () => {
+      const st = trackerRef?.getState() ?? {
+        grade: null,
+        time: null,
+        burnSlot: null,
+        densityRange: null,
+        zoneLeds: [],
+        mode: 'normal' as const,
+        lastCommand: null,
+        lastEvent: null,
+      };
+      return buildLiveState(st, exposureStartedAtIso, activePlannedTimeSec);
+    },
+    onStatusChange: (status) => {
+      webServer?.publishCloudStatus(status);
+    },
+  });
+
+  const hasComfortPort = options.ports.some((p) => p.label === 'COMF_TX');
 
   const tracker = new HeilandDialogTracker({
+    pauseTimeoutMs: hasComfortPort && !options.simulateOnly ? undefined : 450,
     onDialog: (event) => {
       writeLog({
         type: 'dialog',
@@ -322,17 +395,52 @@ export async function runSniffer(options: SniffOptions): Promise<void> {
           printLine(`${formatClockOffset(event.elapsedMs)}  ${event.summary}`);
         }
       }
+
+      if (event.summary.includes('EXPOSURE START') || event.summary.startsWith('CTRL Exposure Start')) {
+        exposureStartedAtIso = new Date().toISOString();
+        const plannedNum = event.state.time !== null ? Number(event.state.time) : NaN;
+        activePlannedTimeSec = Number.isFinite(plannedNum) ? plannedNum : null;
+        cloudClient.sendExposureStart(
+          {
+            grade: event.state.grade,
+            plannedTimeSec: activePlannedTimeSec,
+            burnSlot: event.state.burnSlot,
+            trigger: event.command ? 'comfort' : 'controller',
+            startedAtIso: exposureStartedAtIso,
+          },
+          buildLiveState(event.state, exposureStartedAtIso, activePlannedTimeSec),
+        );
+      } else if (event.summary.startsWith('Probe Density ->') && event.state.densityRange) {
+        cloudClient.sendDensityScan(
+          event.state.densityRange,
+          buildLiveState(event.state, exposureStartedAtIso, activePlannedTimeSec),
+        );
+      } else if (
+        !event.summary.startsWith('EXPOSURE COMPLETE') &&
+        !event.summary.includes('EXPOSURE PAUSED') &&
+        !event.summary.startsWith('CTRL Exposure Paused')
+      ) {
+        cloudClient.queueStateUpdate(
+          buildLiveState(event.state, exposureStartedAtIso, activePlannedTimeSec),
+        );
+      }
+
+      webServer?.publishDialog(event.elapsedMs, event.summary, event.state);
       display?.requestUpdate(snapshotState(true), false);
     },
     onExposure: (record) => {
+      exposureStartedAtIso = null;
+      activePlannedTimeSec = null;
       writeLog({
         type: 'exposure',
         timestampIso: new Date().toISOString(),
         ...record,
       });
+      cloudClient.sendExposureRecord(record, buildLiveState(tracker.getState(), null, null));
+      webServer?.publishExposure(record);
       display?.requestUpdate(snapshotState(true), true);
     },
-    onCountdownTick: (time, elapsedMs) => {
+    onCountdownTick: (time, elapsedMs, state) => {
       if (!rawMode) {
         if (colorizeStdout) {
           process.stdout.write(
@@ -344,9 +452,10 @@ export async function runSniffer(options: SniffOptions): Promise<void> {
           printLine(`${formatClockOffset(elapsedMs)}  Exposing: ${time}s`);
         }
       }
+      webServer?.publishState(state);
       display?.requestUpdate(snapshotState(true), false);
     },
-    onZoneTick: (leds, elapsedMs) => {
+    onZoneTick: (leds, elapsedMs, state) => {
       const ledStr = leds.map(formatZoneLed).join(', ');
       writeLog({
         type: 'zone',
@@ -364,9 +473,15 @@ export async function runSniffer(options: SniffOptions): Promise<void> {
           printLine(`${formatClockOffset(elapsedMs)}  Zone bar: ${ledStr}`);
         }
       }
+      cloudClient.queueZoneUpdate(
+        leds,
+        buildLiveState(state, exposureStartedAtIso, activePlannedTimeSec),
+      );
+      webServer?.publishState(state);
       display?.requestUpdate(snapshotState(true), false);
     },
   });
+  trackerRef = tracker;
 
   const snapshotState = (recording: boolean): SnifferScreenState => ({
     baud: currentBaud,
@@ -478,10 +593,12 @@ export async function runSniffer(options: SniffOptions): Promise<void> {
   const handleFrame = (frame: CapturedFrame): void => {
     frameCount += 1;
     totalBytes += frame.bytes.length;
+    totalErrors += frame.errorCount;
     const stats = portStats.get(`${frame.device}|${frame.label}`);
     if (stats) {
       stats.frames += 1;
       stats.bytes += frame.bytes.length;
+      stats.errorCount += frame.errorCount;
     }
 
     const hexBytes: string[] = [];
@@ -530,6 +647,14 @@ export async function runSniffer(options: SniffOptions): Promise<void> {
       parsed: parsedSummary,
     });
 
+    webServer?.publishFrame({
+      elapsedMs: frame.elapsedMs,
+      label: frame.label,
+      hex: hexMarked.join(' '),
+      ascii: formatAscii(frame.bytes, 48),
+      errorCount: frame.errorCount,
+    });
+
     if (rawMode) {
       const dirTag = formatDirectionTag(frame.label, colorizeStdout);
       const lenStr = String(frame.bytes.length).padStart(2, ' ');
@@ -546,6 +671,65 @@ export async function runSniffer(options: SniffOptions): Promise<void> {
     }
   };
 
+  const triggerSimulation = (scenario: SimulationScenario): void => {
+    stopSimulation();
+    cancelSimulation = runSimulationScenario(
+      scenario,
+      (bytes) => {
+        const now = Date.now();
+        handleFrame({
+          timestampIso: new Date(now).toISOString(),
+          elapsedMs: now - startTimeMs,
+          label: 'SIM_CTRL',
+          device: 'simulator',
+          baud: currentBaud,
+          framing: currentFraming,
+          bytes,
+          errorFlags: Array.from({ length: bytes.length }, () => false),
+          errorCount: 0,
+        });
+      },
+      () => {
+        cancelSimulation = null;
+      },
+    );
+  };
+
+  if (options.useWeb) {
+    webServer = new LocalAdminServer({
+      port: effectiveWebPort,
+      configPath,
+      logFile,
+      cloudClient,
+      getHeilandState: () => tracker.getState(),
+      getDiagnostics: () => ({
+        baud: currentBaud,
+        framing: currentFraming,
+        simulateOnly: options.simulateOnly,
+        frameCount,
+        errorCount: totalErrors,
+        ports: options.simulateOnly
+          ? []
+          : taps.map((t) => {
+              const st = portStats.get(`${t.device}|${t.label}`) ?? {
+                bytes: 0,
+                frames: 0,
+                errorCount: 0,
+              };
+              return {
+                label: t.label,
+                device: resolveDeviceBasename(t.device),
+                actualBaud: t.actualBaud,
+                frames: st.frames,
+                bytes: st.bytes,
+                errorCount: st.errorCount,
+              };
+            }),
+      }),
+      onSimulate: triggerSimulation,
+    });
+  }
+
   try {
     if (display) {
       display.init();
@@ -553,10 +737,21 @@ export async function runSniffer(options: SniffOptions): Promise<void> {
     if (buttons) {
       buttons.open();
     }
-    for (const tap of taps) {
-      await tap.start(handleFrame);
+    if (!options.simulateOnly) {
+      for (const tap of taps) {
+        await tap.start(handleFrame);
+      }
     }
+    if (webServer) {
+      const boundPort = await webServer.start();
+      console.log(`Local admin UI listening on http://0.0.0.0:${boundPort} (serial: ${serialNumber})`);
+    }
+    cloudClient.start();
   } catch (err) {
+    stopSimulation();
+    cloudClient.stop();
+    await webServer?.close();
+    tracker.dispose();
     buttons?.close();
     for (const tap of taps) {
       await tap.stop();
@@ -614,11 +809,15 @@ export async function runSniffer(options: SniffOptions): Promise<void> {
       process.stdin.pause();
     }
 
+    stopSimulation();
+    cloudClient.stop();
+    await webServer?.close();
     buttons?.close();
     for (const tap of taps) {
       await tap.stop();
     }
     tracker.flush();
+    tracker.dispose();
     await display?.flushAndClose(snapshotState(false));
 
     await new Promise<void>((resolve) => {

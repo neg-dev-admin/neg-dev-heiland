@@ -50,7 +50,22 @@ What `scripts/install.sh` configures:
 - Clones/updates the repo in `/opt/neg-dev-heiland`, runs `npm ci`, builds, runs unit tests, and prunes dev dependencies.
 - Enables the PL011 hardware UART (`/dev/ttyAMA0`, `0.00%` error at `62500` bps), disables Bluetooth UART contention, turns off the green ACT LED for darkroom safety, and enables the hardware watchdog in `/boot/firmware/config.txt`.
 - Disables the Linux serial login console on UART and configures volatile RAM `journald` logs + disables swap.
-- Installs and enables `neg-dev-heiland.service` under `systemd` (`sudo journalctl -u neg-dev-heiland -f`).
+- Installs and enables `neg-dev-heiland.service` under `systemd` (`sudo journalctl -u neg-dev-heiland -f`) with the local admin UI at `http://<hostname>.local:3030`.
+
+## Local Admin Web UI (`http://<hostname>.local:3030`)
+
+The bridge includes a zero-dependency local admin interface served directly from the Pi:
+- **Live Enlarger Readout:** Grade, Time, Burn slot, Probe ΔD & stops, and a 19-LED Zone System bar.
+- **Darkroom Red-Safe Mode:** One-click monochrome red palette for safe use under B&W paper safelight conditions.
+- **`neg.dev` Pairing & Settings:** Generate a 6-character claim code (`XXX-XXX`), paste a manual device token, toggle cloud sync, and inspect heartbeat status/RTT + queued event count.
+- **Wire Debugger & Simulator:** Tabbed live SSE stream (**Parsed Dialog**, **Raw Hex**, **Captured Exposures**), JSONL download, and built-in simulation scenarios (`Base + Burn`, `Zone + Density`, `Simulate Pause`) for testing without hardware attached.
+- **Diagnostics:** Serial port/actual baud, frame/error counts, CPU temp, RAM, uptime, Wi-Fi RSSI, and OverlayFS status.
+
+To preview the UI on macOS or Linux without serial hardware:
+
+```bash
+npm run build && node dist/index.js sniff --no-display --no-buttons --simulate-only
+```
 
 Optional overrides: set `KEEP_LED=1`, `KEEP_BT=1`, `INSTALL_DIR=...`, `SERVICE_USER=...`, or `BRANCH=...` before running `install.sh`.
 
@@ -98,6 +113,9 @@ All options are passed after `--` when using `npm run sniff`:
 | `--raw` | Print raw hex frames alongside parsed summaries | Off (parsed dialog view) |
 | `--no-display` | Disable the Adafruit 2.13" e-Ink display | Display enabled |
 | `--no-buttons` | Disable GPIO Bonnet buttons `#5` / `#6` | Buttons enabled |
+| `--web-port <port>` | Port for the local admin web UI | `3030` |
+| `--no-web` | Disable the local admin web UI | Web UI enabled |
+| `--simulate-only` | Run without opening serial ports (test via UI simulator) | Off |
 | `--duration <seconds>` | Stop automatically after the specified duration | Run until quit |
 | `--preview` | Print an ASCII preview of the e-Ink screen and exit | Off |
 

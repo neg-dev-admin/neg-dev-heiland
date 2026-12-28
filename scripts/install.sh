@@ -218,6 +218,10 @@ if [[ ! -f "${BRIDGE_CONFIG}" ]]; then
   echo "    Initialized persistent config at ${BRIDGE_CONFIG}."
 fi
 
+mkdir -p /var/lib/neg-dev-heiland
+chown "${TARGET_USER}:${TARGET_USER}" /var/lib/neg-dev-heiland
+chmod 700 /var/lib/neg-dev-heiland
+
 echo "==> Installing systemd service (neg-dev-heiland.service)..."
 sed \
   -e "s|__SERVICE_USER__|${TARGET_USER}|g" \
@@ -240,6 +244,7 @@ echo "    Config:     ${BRIDGE_CONFIG}"
 echo "    Logs:       sudo journalctl -u neg-dev-heiland -f"
 echo "    Read-only:  sudo ${INSTALL_DIR}/scripts/readonly.sh status"
 echo "    mDNS host:  ${HOSTNAME_SHORT}.local"
+echo "    Admin UI:   http://${HOSTNAME_SHORT}.local:3030"
 
 if [[ "${REBOOT_REQUIRED}" -eq 1 ]]; then
   echo ""

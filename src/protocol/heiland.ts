@@ -60,6 +60,8 @@ export interface DialogCallbacks {
   onCountdownTick?: (time: string, elapsedMs: number, state: HeilandState) => void;
   onZoneTick?: (leds: ZoneLedEntry[], elapsedMs: number, state: HeilandState) => void;
   onExposure?: (record: ExposureRecord) => void;
+  /** When > 0, automatically marks an active exposure as paused if countdown ticks stop (Pin-3-only mode). */
+  pauseTimeoutMs?: number;
 }
 
 const COMFORT_COMMANDS: Record<number, { ascii: string; name: string }> = {
@@ -392,6 +394,8 @@ export class HeilandDialogTracker {
   private lastPlannedTime: string | null = null;
   private lastZoneSignature: string | null = null;
   private activeExposure: ActiveExposure | null = null;
+  private pauseTimer: NodeJS.Timeout | null = null;
+  private lastTickElapsedMs = 0;
 
   constructor(callbacks: DialogCallbacks) {
     this.callbacks = callbacks;
@@ -413,6 +417,7 @@ export class HeilandDialogTracker {
 
       if (cmd.byte === 0x53 && wasExposing) {
         // 'S' pauses active exposure; controller stops ticking right away
+        this.clearPauseTimer();
         this.state.mode = 'paused';
         const timer = setTimeout(() => this.finalizePending(), 120);
         timer.unref();
@@ -530,6 +535,8 @@ export class HeilandDialogTracker {
         startedAtMs: elapsedMs,
         trigger: 'controller',
       };
+      this.lastTickElapsedMs = elapsedMs;
+      this.armPauseTimer(true);
       const timeLabel = plannedTimeSec !== null ? `${plannedTimeSec.toFixed(2)}s` : '?';
       const detail = `${formatSlotLabel(slot)} | Grade: ${this.state.grade ?? '?'} | ${timeLabel}`;
       this.state.lastEvent = `EXP START: ${detail}`;
@@ -566,6 +573,8 @@ export class HeilandDialogTracker {
         if (this.state.mode !== 'exposing') {
           this.state.mode = 'exposing';
         }
+        this.lastTickElapsedMs = elapsedMs;
+        this.armPauseTimer(false);
         this.state.lastEvent = `Exposing: ${lastTimeStr}s`;
         this.callbacks.onCountdownTick?.(lastTimeStr, elapsedMs, this.getState());
         return;
@@ -588,6 +597,7 @@ export class HeilandDialogTracker {
     elapsedMs: number,
     tokens: ControllerToken[],
   ): void {
+    this.clearPauseTimer();
     this.state.mode = 'normal';
     this.state.time = finalTimeStr;
     this.lastNumericTime = 0;
@@ -694,6 +704,9 @@ export class HeilandDialogTracker {
     if (this.state.mode !== 'zone') {
       this.lastZoneSignature = null;
     }
+    if (this.state.mode !== 'exposing') {
+      this.clearPauseTimer();
+    }
   }
 
   private shouldFlushPendingEarly(pending: PendingInteraction): boolean {
@@ -785,6 +798,8 @@ export class HeilandDialogTracker {
           startedAtMs: elapsedMs,
           trigger: 'comfort',
         };
+        this.lastTickElapsedMs = elapsedMs;
+        this.armPauseTimer(true);
         const timeLabel = plannedTimeSec !== null ? `${plannedTimeSec.toFixed(2)}s` : '?';
         const detail = `${formatSlotLabel(slot)} | Grade: ${this.state.grade ?? '?'} | ${timeLabel}`;
         this.state.lastEvent = `EXP START: ${detail}`;
@@ -825,7 +840,75 @@ export class HeilandDialogTracker {
     });
   }
 
+  private armPauseTimer(isInitialStart: boolean): void {
+    const baseMs = this.callbacks.pauseTimeoutMs ?? 0;
+    if (baseMs <= 0) {
+      return;
+    }
+    this.clearPauseTimer();
+    const waitMs = isInitialStart ? Math.max(1200, baseMs) : baseMs;
+    this.pauseTimer = setTimeout(() => {
+      this.pauseTimer = null;
+      if (this.state.mode !== 'exposing') {
+        return;
+      }
+      this.state.mode = 'paused';
+      const remainingNum = this.state.time !== null ? Number(this.state.time) : 0;
+      const remainingTimeSec = Number.isFinite(remainingNum) ? remainingNum : 0;
+      const active = this.activeExposure;
+      const plannedTimeSec = active?.plannedTimeSec ?? null;
+      const endedAtMs = this.lastTickElapsedMs || active?.startedAtMs || 0;
+      const actualElapsedSec =
+        plannedTimeSec !== null
+          ? Number(Math.max(0, plannedTimeSec - remainingTimeSec).toFixed(2))
+          : active
+            ? Number(((endedAtMs - active.startedAtMs) / 1000).toFixed(2))
+            : null;
+
+      this.callbacks.onExposure?.({
+        status: 'paused',
+        grade: active?.grade ?? this.state.grade,
+        plannedTimeSec,
+        remainingTimeSec,
+        actualElapsedSec,
+        burnSlot: active?.burnSlot ?? this.lastSelectedSlot,
+        densityRange: this.state.densityRange,
+        zoneLeds: this.state.zoneLeds.map((l) => ({ ...l })),
+        startedAtMs: active?.startedAtMs ?? endedAtMs,
+        endedAtMs,
+        trigger: active?.trigger ?? 'controller',
+      });
+
+      const pausedAt = this.state.time ? `${this.state.time}s` : 'stopped';
+      this.state.lastEvent = `Paused at ${pausedAt}`;
+      this.callbacks.onDialog({
+        elapsedMs: endedAtMs,
+        command: null,
+        tokens: [],
+        summary: `CTRL Exposure Paused -> Paused at ${pausedAt}`,
+        state: this.getState(),
+      });
+    }, waitMs);
+    this.pauseTimer.unref();
+  }
+
+  private clearPauseTimer(): void {
+    if (this.pauseTimer) {
+      clearTimeout(this.pauseTimer);
+      this.pauseTimer = null;
+    }
+  }
+
   public flush(): void {
     this.finalizePending();
+    this.clearPauseTimer();
+  }
+
+  public dispose(): void {
+    if (this.pending) {
+      clearTimeout(this.pending.timer);
+      this.pending = null;
+    }
+    this.clearPauseTimer();
   }
 }

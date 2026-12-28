@@ -428,3 +428,36 @@ test('HeilandDialogTracker handles Zone bar without false EXPOSURE START and tra
   assert.equal(exposures[0].densityRange, '1.29');
   assert.deepEqual(exposures[0].zoneLeds, []);
 });
+
+test('HeilandDialogTracker detects Pin-3-only exposure pause when countdown ticks stop', async () => {
+  const events: DialogEvent[] = [];
+  const exposures: ExposureRecord[] = [];
+  const tracker = new HeilandDialogTracker({
+    pauseTimeoutMs: 60,
+    onDialog: (ev) => events.push(ev),
+    onExposure: (rec) => exposures.push(rec),
+  });
+
+  tracker.onControllerFrame(Buffer.from('T2.40G 3.5B0'), 1000);
+  tracker.onControllerFrame(
+    Buffer.from([
+      0x2c, 0x6d, 0x2a, 0x6d, 0x2b, 0x74, 0x1f, 0xc8, 0x21, 0xc8,
+      0x54, 0x20, 0x20, 0x20, 0x47, 0x20, 0x20, 0x20, 0x42, 0x20, 0x4c, 0xff,
+      0x47, 0x20, 0x33, 0x2e, 0x35,
+    ]),
+    1200,
+  );
+  tracker.onControllerFrame(Buffer.from('T2.32'), 1280);
+  tracker.onControllerFrame(Buffer.from('T2.24'), 1360);
+
+  await new Promise((resolve) => setTimeout(resolve, 120));
+
+  assert.equal(tracker.getState().mode, 'paused');
+  assert.equal(exposures.length, 1);
+  assert.equal(exposures[0].status, 'paused');
+  assert.equal(exposures[0].remainingTimeSec, 2.24);
+  assert.equal(exposures[0].plannedTimeSec, 2.4);
+  assert.equal(exposures[0].burnSlot, '0');
+  assert.match(events[events.length - 1].summary, /CTRL Exposure Paused -> Paused at 2\.24s/);
+  tracker.dispose();
+});

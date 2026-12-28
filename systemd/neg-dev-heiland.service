@@ -9,7 +9,7 @@ User=__SERVICE_USER__
 SupplementaryGroups=dialout gpio
 WorkingDirectory=__INSTALL_DIR__
 Environment=NODE_ENV=production
-ExecStart=/usr/bin/node __INSTALL_DIR__/dist/index.js sniff --no-display --no-buttons --log-dir /tmp/neg-dev-heiland-captures
+ExecStart=/usr/bin/node __INSTALL_DIR__/dist/index.js sniff --no-display --no-buttons --web-port 3030 --log-dir /tmp/neg-dev-heiland-captures
 Restart=always
 RestartSec=2
 StandardOutput=journal
