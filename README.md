@@ -36,7 +36,7 @@ Flash **Raspberry Pi OS Lite (64-bit)** using Raspberry Pi Imager (enable SSH + 
 
 ```bash
 # Quick one-liner
-curl -fsSL https://raw.githubusercontent.com/neg-dev-admin/neg-dev-heiland/main/scripts/install.sh | sudo bash
+sudo -v && curl -fsSL https://raw.githubusercontent.com/neg-dev-admin/neg-dev-heiland/main/scripts/install.sh | sudo bash
 
 # Or clone and run
 git clone https://github.com/neg-dev-admin/neg-dev-heiland.git
@@ -45,7 +45,8 @@ sudo ./scripts/install.sh
 ```
 
 What `scripts/install.sh` configures:
-- Installs `git`, `curl`, `ca-certificates`, `avahi-daemon` (for `<hostname>.local` mDNS), and `nodejs`/`npm` if needed (`>= 20`).
+- Installs minimal system packages with `--no-install-recommends` (`git`, `curl`, `ca-certificates`, `avahi-daemon`, `xz-utils`).
+- Installs Node.js 22 LTS from official `nodejs.org` binaries (with SHA-256 verification) if `node >= 20` / `npm` is not already present — avoiding Debian's 500+ package `npm` dependency tree.
 - Clones/updates the repo in `/opt/neg-dev-heiland`, runs `npm ci`, builds, runs unit tests, and prunes dev dependencies.
 - Enables the PL011 hardware UART (`/dev/ttyAMA0`, `0.00%` error at `62500` bps), disables Bluetooth UART contention, turns off the green ACT LED for darkroom safety, and enables the hardware watchdog in `/boot/firmware/config.txt`.
 - Disables the Linux serial login console on UART and configures volatile RAM `journald` logs + disables swap.

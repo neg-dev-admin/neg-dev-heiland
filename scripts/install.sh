@@ -51,26 +51,59 @@ echo "    Boot dir:   ${BOOT_DIR}"
 
 echo "==> Installing system dependencies..."
 export DEBIAN_FRONTEND=noninteractive
+export PATH="/usr/local/bin:${PATH}"
+NODE_MAJOR_LINE="${NODE_MAJOR_LINE:-v22.x}"
 apt-get update -y
-PKGS=(git curl ca-certificates avahi-daemon)
+apt-get install -y --no-install-recommends git curl ca-certificates avahi-daemon xz-utils
+systemctl enable --now avahi-daemon >/dev/null 2>&1 || true
+
 NEED_NODE=1
-if command -v node >/dev/null 2>&1; then
+if command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
   NODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0])')"
   if [[ "${NODE_MAJOR}" -ge 20 ]]; then
     NEED_NODE=0
-    echo "    Found Node.js $(node -v) (>= 20), skipping apt nodejs install."
+    echo "    Found Node.js $(node -v) and npm $(npm -v), skipping Node.js download."
   fi
 fi
-if [[ "${NEED_NODE}" -eq 1 ]]; then
-  PKGS+=(nodejs npm)
-fi
-apt-get install -y "${PKGS[@]}"
-systemctl enable --now avahi-daemon >/dev/null 2>&1 || true
 
-# Double-check Node version after apt install (older Debian releases ship Node 18)
+if [[ "${NEED_NODE}" -eq 1 ]]; then
+  case "$(uname -m)" in
+    aarch64|arm64) NODE_ARCH="arm64" ;;
+    x86_64|amd64)  NODE_ARCH="x64" ;;
+    armv7l)        NODE_ARCH="armv7l" ;;
+    *)
+      echo "Error: unsupported architecture '$(uname -m)' for official Node.js tarball." >&2
+      exit 1
+      ;;
+  esac
+
+  NODE_BASE_URL="https://nodejs.org/dist/latest-${NODE_MAJOR_LINE}"
+  NODE_TMP="$(mktemp -d)"
+  echo "==> Downloading official Node.js ${NODE_MAJOR_LINE} (${NODE_ARCH})..."
+  curl -fsSL "${NODE_BASE_URL}/SHASUMS256.txt" -o "${NODE_TMP}/SHASUMS256.txt"
+  SHA_LINE="$(grep -E "  node-v[0-9]+\.[0-9]+\.[0-9]+-linux-${NODE_ARCH}\.tar\.xz$" "${NODE_TMP}/SHASUMS256.txt" | head -n 1 || true)"
+  if [[ -z "${SHA_LINE}" ]]; then
+    rm -rf "${NODE_TMP}"
+    echo "Error: could not locate linux-${NODE_ARCH}.tar.xz in ${NODE_BASE_URL}/SHASUMS256.txt" >&2
+    exit 1
+  fi
+  TARBALL="$(awk '{print $2}' <<< "${SHA_LINE}")"
+  NODE_DIR_NAME="${TARBALL%.tar.xz}"
+  curl -fsSL "${NODE_BASE_URL}/${TARBALL}" -o "${NODE_TMP}/${TARBALL}"
+  (cd "${NODE_TMP}" && echo "${SHA_LINE}" | sha256sum -c -)
+  rm -rf "/usr/local/lib/nodejs/${NODE_DIR_NAME}"
+  mkdir -p /usr/local/lib/nodejs
+  tar -xJf "${NODE_TMP}/${TARBALL}" -C /usr/local/lib/nodejs
+  ln -sf "/usr/local/lib/nodejs/${NODE_DIR_NAME}/bin/node" /usr/local/bin/node
+  ln -sf "/usr/local/lib/nodejs/${NODE_DIR_NAME}/bin/npm" /usr/local/bin/npm
+  ln -sf "/usr/local/lib/nodejs/${NODE_DIR_NAME}/bin/npx" /usr/local/bin/npx
+  rm -rf "${NODE_TMP}"
+fi
+
+# Double-check Node version after install
 NODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0])')"
 if [[ "${NODE_MAJOR}" -lt 20 ]]; then
-  echo "Error: Node.js >= 20 is required (found $(node -v)). Install Node 20 or 22 LTS and re-run." >&2
+  echo "Error: Node.js >= 20 is required (found $(node -v))." >&2
   exit 1
 fi
 
