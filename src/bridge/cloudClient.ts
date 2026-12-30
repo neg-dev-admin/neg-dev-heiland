@@ -291,7 +291,7 @@ export class NegDevCloudClient {
         active: false,
         claimCode: null,
         expiresAtIso: null,
-        error: 'Claim code expired. Generate a new code to pair.',
+        error: 'Pairing code expired. Generate a new pairing code to pair.',
       };
       this.emitStatus();
       return;
@@ -333,6 +333,7 @@ export class NegDevCloudClient {
           enableCloudSync: true,
         };
         saveBridgeConfig(this.configPath, this.config);
+        this.restartHeartbeatLoop();
         this.emitStatus();
         void this.sendHeartbeatNow();
       }

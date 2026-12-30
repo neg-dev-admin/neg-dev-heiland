@@ -134,6 +134,10 @@ test('NegDevCloudClient completes claim-code pairing and queues durable events o
     assert.equal(pollCount, 1);
     assert.equal(client.getStatus().configured, true);
     assert.equal(client.getStatus().darkroomToolId, 7);
+    assert.ok(
+      (client as unknown as { heartbeatTimer: NodeJS.Timeout | null }).heartbeatTimer !== null,
+      'Expected recurring heartbeat timer to start immediately after pairing',
+    );
 
     // Queue durable event while server returns 503
     client.sendExposureRecord(
