@@ -123,8 +123,8 @@ export function renderAdminHtml(): string {
     .zone-wrap { margin-top: 14px; }
     .zone-bar {
       display: grid;
-      grid-template-columns: repeat(21, minmax(0, 1fr));
-      gap: 2px;
+      grid-template-columns: repeat(11, minmax(0, 1fr));
+      gap: 4px;
       margin-top: 6px;
       align-items: end;
     }
@@ -132,7 +132,7 @@ export function renderAdminHtml(): string {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 2px;
+      gap: 3px;
     }
     .zone-lbl {
       font-size: 9px;
@@ -142,21 +142,23 @@ export function renderAdminHtml(): string {
     .zone-lbl.on { color: var(--led-on); font-weight: 700; }
     .zone-lbl.blink { color: var(--led-blink); font-weight: 700; }
     .led {
+      display: flex;
+      overflow: hidden;
       width: 100%;
-      height: 16px;
+      height: 18px;
       border-radius: 2px;
       background: var(--led-off);
       border: 1px solid var(--border);
     }
-    .led.half {
-      width: 55%;
-      height: 11px;
-      margin-bottom: 2px;
+    .led.lit { border-color: var(--led-on); }
+    .led.lit-blink { border-color: var(--led-blink); }
+    .led-half {
+      flex: 1;
+      height: 100%;
     }
-    .led.on { background: var(--led-on); border-color: var(--led-on); }
-    .led.blink {
+    .led-half.on { background: var(--led-on); }
+    .led-half.blink {
       background: var(--led-blink);
-      border-color: var(--led-blink);
       animation: blink 0.55s steps(2, start) infinite;
     }
     @keyframes blink { to { opacity: 0.2; } }
@@ -285,7 +287,7 @@ export function renderAdminHtml(): string {
         </div>
         <div class="zone-wrap">
           <div class="row" style="justify-content:space-between">
-            <span class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:0.06em">Zone System (0 – X, ½-stop)</span>
+            <span class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:0.06em">Zone System (0 – X)</span>
             <span id="zoneSummary" class="muted" style="font-size:11px"></span>
             <span id="modeText" class="muted" style="font-size:11px">MODE: NORMAL</span>
           </div>
@@ -425,38 +427,35 @@ export function renderAdminHtml(): string {
       let claimTimer = null;
       let claimExpiresIso = null;
 
-      // Build 0-X half-zone bar (indices 0..20)
+      // Build 0-X split-half zone bar (11 integer boxes, half-zones span adjacent halves)
       const ZONE_ROMAN = ['0', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
-      const ZONE_SLOTS = [];
+      const ZONE_LABELS = [];
       for (let i = 0; i <= 20; i++) {
         const isHalf = i % 2 === 1;
         const lower = ZONE_ROMAN[Math.floor(i / 2)];
-        const upper = isHalf ? ZONE_ROMAN[Math.floor(i / 2) + 1] : lower;
-        ZONE_SLOTS.push({
-          index: i,
-          isHalf,
-          label: isHalf ? lower + '½' : lower,
-          shortLabel: isHalf ? '·' : lower,
-          title: isHalf ? 'Zone ' + lower + '½ (between ' + lower + ' and ' + upper + ')' : 'Zone ' + lower,
-        });
+        ZONE_LABELS.push(isHalf ? lower + '½' : lower);
       }
       const zoneBar = $('zoneBar');
-      const ledEls = [];
-      const ledLblEls = [];
-      for (const slot of ZONE_SLOTS) {
+      const zoneCells = [];
+      for (let z = 0; z <= 10; z++) {
         const col = document.createElement('div');
         col.className = 'zone-col';
-        col.title = slot.title;
+        col.title = 'Zone ' + ZONE_ROMAN[z];
         const lbl = document.createElement('div');
         lbl.className = 'zone-lbl';
-        lbl.textContent = slot.shortLabel;
+        lbl.textContent = ZONE_ROMAN[z];
         const box = document.createElement('div');
-        box.className = slot.isHalf ? 'led half' : 'led';
+        box.className = 'led';
+        const left = document.createElement('span');
+        left.className = 'led-half';
+        const right = document.createElement('span');
+        right.className = 'led-half';
+        box.appendChild(left);
+        box.appendChild(right);
         col.appendChild(lbl);
         col.appendChild(box);
         zoneBar.appendChild(col);
-        ledEls.push(box);
-        ledLblEls.push(lbl);
+        zoneCells.push({ lbl, box, left, right });
       }
 
       // Red-safe mode preference
@@ -536,27 +535,31 @@ export function renderAdminHtml(): string {
         }
         const leds = state.zoneLeds || [];
         const active = new Map(leds.map((l) => [l.index, Boolean(l.blink)]));
-        for (const slot of ZONE_SLOTS) {
-          const el = ledEls[slot.index];
-          const lbl = ledLblEls[slot.index];
-          const halfCls = slot.isHalf ? ' half' : '';
-          if (active.has(slot.index)) {
-            const isBlink = active.get(slot.index);
-            el.className = isBlink ? 'led' + halfCls + ' blink' : 'led' + halfCls + ' on';
-            lbl.className = isBlink ? 'zone-lbl blink' : 'zone-lbl on';
-            lbl.textContent = slot.isHalf ? '½' : slot.shortLabel;
-          } else {
-            el.className = 'led' + halfCls;
-            lbl.className = 'zone-lbl';
-            lbl.textContent = slot.shortLabel;
-          }
+        for (let z = 0; z <= 10; z++) {
+          const cell = zoneCells[z];
+          const whole = active.has(z * 2);
+          const wholeBlink = active.get(z * 2) === true;
+          const lowerHalf = z > 0 && active.has(z * 2 - 1);
+          const lowerBlink = z > 0 && active.get(z * 2 - 1) === true;
+          const upperHalf = z < 10 && active.has(z * 2 + 1);
+          const upperBlink = z < 10 && active.get(z * 2 + 1) === true;
+          const leftOn = whole || lowerHalf;
+          const leftBlink = wholeBlink || lowerBlink;
+          const rightOn = whole || upperHalf;
+          const rightBlink = wholeBlink || upperBlink;
+          const anyOn = leftOn || rightOn;
+          const anyBlink = leftBlink || rightBlink;
+
+          cell.left.className = leftBlink ? 'led-half blink' : leftOn ? 'led-half on' : 'led-half';
+          cell.right.className = rightBlink ? 'led-half blink' : rightOn ? 'led-half on' : 'led-half';
+          cell.box.className = anyBlink ? 'led lit-blink' : anyOn ? 'led lit' : 'led';
+          cell.lbl.className = anyBlink ? 'zone-lbl blink' : anyOn ? 'zone-lbl on' : 'zone-lbl';
         }
         const summary = leds
           .slice()
           .sort((a, b) => a.index - b.index)
           .map((l) => {
-            const slot = ZONE_SLOTS[l.index];
-            const name = slot ? slot.label : '#' + l.index;
+            const name = ZONE_LABELS[l.index] || '#' + l.index;
             return l.blink ? name + '*' : name;
           })
           .join(' · ');
