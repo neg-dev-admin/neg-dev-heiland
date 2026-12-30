@@ -82,11 +82,6 @@ export function renderAdminHtml(): string {
       display: grid;
       gap: 14px;
     }
-    .grid-2 {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-      gap: 14px;
-    }
     .card {
       background: var(--panel);
       border: 1px solid var(--border);
@@ -95,6 +90,7 @@ export function renderAdminHtml(): string {
     }
     .card-hd {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
@@ -106,7 +102,7 @@ export function renderAdminHtml(): string {
       letter-spacing: 0.08em;
       color: var(--muted);
     }
-    .card-bd { padding: 12px; }
+    .card-bd { padding: 14px; }
     .readout {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -118,13 +114,13 @@ export function renderAdminHtml(): string {
     .metric {
       border: 1px solid var(--border);
       border-radius: 3px;
-      padding: 10px;
+      padding: 12px;
       background: var(--bg);
     }
     .metric .lbl { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
-    .metric .val { font-size: 26px; font-weight: 700; margin-top: 2px; color: var(--text); }
+    .metric .val { font-size: 28px; font-weight: 700; margin-top: 2px; color: var(--text); }
     .metric .val.accent { color: var(--accent); }
-    .zone-wrap { margin-top: 12px; }
+    .zone-wrap { margin-top: 14px; }
     .zone-bar {
       display: grid;
       grid-template-columns: repeat(21, minmax(0, 1fr));
@@ -177,10 +173,11 @@ export function renderAdminHtml(): string {
       cursor: pointer;
     }
     button:hover { border-color: var(--accent); }
+    button.active { border-color: var(--accent); color: var(--accent); background: var(--bg); }
     button.primary { border-color: var(--accent); color: var(--accent); }
     button.danger { border-color: var(--err); color: var(--err); }
     button:disabled { opacity: 0.45; cursor: not-allowed; }
-    input[type="text"], input[type="url"], input[type="password"] {
+    input[type="url"] {
       width: 100%;
       font: inherit;
       padding: 6px 8px;
@@ -193,16 +190,47 @@ export function renderAdminHtml(): string {
     label.field span { display: block; font-size: 11px; color: var(--muted); margin-bottom: 3px; text-transform: uppercase; }
     .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .claim-box {
-      margin-top: 10px;
-      padding: 12px;
+      margin-top: 12px;
+      padding: 14px;
       border: 1px dashed var(--accent);
       background: var(--bg);
       border-radius: 3px;
       text-align: center;
     }
-    .claim-code { font-size: 30px; font-weight: 700; letter-spacing: 0.18em; color: var(--accent); }
-    .kv { display: grid; grid-template-columns: 140px 1fr; gap: 4px 10px; font-size: 12px; }
+    .claim-code { font-size: 32px; font-weight: 700; letter-spacing: 0.18em; color: var(--accent); }
+    .paired-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .paired-status {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+    }
+    .paired-check {
+      color: var(--ok);
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+    .error-banner {
+      margin-top: 10px;
+      padding: 8px 10px;
+      border: 1px solid var(--err);
+      background: rgba(248, 81, 73, 0.1);
+      color: var(--err);
+      border-radius: 3px;
+      font-size: 12px;
+    }
+    .kv { display: grid; grid-template-columns: 150px 1fr; gap: 4px 10px; font-size: 12px; }
     .kv .k { color: var(--muted); }
+    .steps { margin: 0 0 12px 18px; padding: 0; font-size: 12px; color: var(--muted); }
+    .steps li { margin-bottom: 4px; }
+    .steps strong { color: var(--text); }
     .tabs { display: flex; gap: 4px; }
     .tab.active { border-color: var(--accent); color: var(--accent); background: var(--bg); }
     .log-box {
@@ -225,6 +253,7 @@ export function renderAdminHtml(): string {
     a { color: var(--accent); }
     .msg { font-size: 12px; margin-top: 6px; min-height: 18px; }
     .check-row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 12px; }
+    .diag-drawer { display: grid; gap: 14px; }
     table { width: 100%; border-collapse: collapse; font-size: 12px; }
     th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--border); }
     th { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; }
@@ -238,87 +267,73 @@ export function renderAdminHtml(): string {
     </div>
     <div class="badges">
       <span class="badge"><span class="dot" id="serialDot"></span><span id="serialBadge">SERIAL</span></span>
-      <span class="badge"><span class="dot" id="cloudDot"></span><span id="cloudBadge">NEG.DEV</span></span>
+      <span class="badge"><span class="dot" id="cloudDot"></span><span id="cloudBadge">NOT PAIRED</span></span>
+      <button id="diagToggleBtn" type="button" aria-expanded="false">Diagnostics</button>
       <button id="redSafeBtn" type="button">Red-Safe Mode</button>
     </div>
   </header>
 
   <main>
+    <!-- Streamlined primary readout (no title bar) -->
     <section class="card">
-      <div class="card-hd">
-        <span>Live Enlarger Readout</span>
-        <span id="modeText" class="muted">MODE: NORMAL</span>
-      </div>
       <div class="card-bd">
         <div class="readout">
           <div class="metric"><div class="lbl">Grade</div><div class="val accent" id="valGrade">--.-</div></div>
           <div class="metric"><div class="lbl">Time</div><div class="val" id="valTime">--.-s</div></div>
-          <div class="metric"><div class="lbl">Slot</div><div class="val" id="valSlot">Normal</div></div>
+          <div class="metric"><div class="lbl">Slot</div><div class="val" id="valSlot">--</div></div>
           <div class="metric"><div class="lbl">Probe ΔD</div><div class="val" id="valDensity">--</div></div>
         </div>
         <div class="zone-wrap">
           <div class="row" style="justify-content:space-between">
             <span class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:0.06em">Zone System (0 – X, ½-stop)</span>
             <span id="zoneSummary" class="muted" style="font-size:11px"></span>
-            <span id="lastEvent" class="muted" style="font-size:11px">Listening...</span>
+            <span id="modeText" class="muted" style="font-size:11px">MODE: NORMAL</span>
           </div>
           <div class="zone-bar" id="zoneBar"></div>
         </div>
       </div>
     </section>
 
-    <div class="grid-2">
-      <section class="card">
-        <div class="card-hd">
-          <span>neg.dev Account &amp; Pairing</span>
-          <span id="toolLabel" class="muted">Unlinked</span>
-        </div>
-        <div class="card-bd">
-          <div class="kv" style="margin-bottom:10px">
-            <div class="k">Serial Number</div><div id="infoSerial">-</div>
-            <div class="k">Device Token</div><div id="infoToken">-</div>
-            <div class="k">Last Heartbeat</div><div id="infoHeartbeat">-</div>
-            <div class="k">Queued Events</div><div id="infoQueue">0</div>
-            <div class="k">Cloud Error</div><div id="infoError" class="log-err">-</div>
+    <!-- Streamlined pairing status / instructions -->
+    <section class="card">
+      <div class="card-bd">
+        <div id="unpairedView">
+          <ol class="steps">
+            <li>Click <strong>Pair Bridge</strong> below to generate a 6-character <strong>Pairing Code</strong>.</li>
+            <li>In <strong>neg.dev</strong>, open your darkroom (<strong>/equip/darkrooms</strong>) and click <strong>Pair Bridge</strong> — choose <strong>Floating</strong> (shared by all enlargers in your darkroom) or a <strong>Single Station</strong>.</li>
+            <li>Enter the pairing code shown here to connect automatically.</li>
+          </ol>
+          <div class="row">
+            <button id="pairStartBtn" class="primary" type="button">Pair Bridge</button>
           </div>
-
-          <div class="row" style="margin-bottom:10px">
-            <button id="pairStartBtn" class="primary" type="button">Link to neg.dev (Claim Code)</button>
-            <button id="hbBtn" type="button">Test Heartbeat</button>
-            <button id="unlinkBtn" class="danger" type="button">Unlink</button>
-          </div>
-
           <div id="claimBox" class="claim-box" style="display:none">
-            <div class="muted" style="font-size:11px">Enter this code in neg.dev to bind this bridge to an enlarger setup:</div>
+            <div class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:0.06em">Pairing Code</div>
             <div class="claim-code" id="claimCode">---</div>
             <div id="claimMeta" class="muted" style="font-size:11px;margin:4px 0 8px"></div>
             <div class="row" style="justify-content:center">
-              <a id="claimLink" href="https://neg.dev/enlarge" target="_blank" rel="noreferrer">Open neg.dev/enlarge</a>
+              <a id="claimLink" href="https://neg.dev/equip/darkrooms" target="_blank" rel="noreferrer">Open neg.dev/equip/darkrooms</a>
               <button id="pairCancelBtn" type="button">Cancel</button>
             </div>
           </div>
-
-          <hr style="border:none;border-top:1px solid var(--border);margin:12px 0">
-
-          <label class="field">
-            <span>neg.dev Server URL</span>
-            <input type="url" id="serverUrlInput" placeholder="https://neg.dev">
-          </label>
-          <label class="field">
-            <span>Manual Device Token (optional paste)</span>
-            <input type="password" id="tokenInput" placeholder="Leave blank to keep existing token">
-          </label>
-          <label class="check-row">
-            <input type="checkbox" id="syncToggle">
-            <span>Enable cloud sync to neg.dev</span>
-          </label>
-          <div class="row">
-            <button id="saveCfgBtn" class="primary" type="button">Save Settings</button>
-          </div>
-          <div id="cfgMsg" class="msg"></div>
         </div>
-      </section>
 
+        <div id="pairedView" style="display:none">
+          <div class="paired-bar">
+            <div class="paired-status">
+              <span class="paired-check">✓ Paired</span>
+              <span id="toolLabel" class="muted"></span>
+            </div>
+            <button id="unlinkBtn" class="danger" type="button">Unpair</button>
+          </div>
+        </div>
+
+        <div id="cloudErrorBanner" class="error-banner" style="display:none"></div>
+        <div id="pairMsg" class="msg"></div>
+      </div>
+    </section>
+
+    <!-- Hidden by default; revealed via Diagnostics button -->
+    <div id="diagnosticsDrawer" class="diag-drawer" style="display:none">
       <section class="card">
         <div class="card-hd">
           <span>System Diagnostics</span>
@@ -326,9 +341,11 @@ export function renderAdminHtml(): string {
         </div>
         <div class="card-bd">
           <div class="kv">
+            <div class="k">Serial Number</div><div id="infoSerial">-</div>
             <div class="k">Serial Port(s)</div><div id="diagPorts">-</div>
             <div class="k">Baud / Framing</div><div id="diagBaud">-</div>
             <div class="k">Frames / Errors</div><div id="diagCounts">0 / 0</div>
+            <div class="k">Last Event</div><div id="lastEvent">Listening...</div>
             <div class="k">Local URL</div><div id="diagLocalUrl">-</div>
             <div class="k">CPU Temp</div><div id="diagTemp">-</div>
             <div class="k">Memory</div><div id="diagMem">-</div>
@@ -337,9 +354,28 @@ export function renderAdminHtml(): string {
             <div class="k">OverlayFS</div><div id="diagOverlay">-</div>
             <div class="k">Firmware</div><div id="diagFw">-</div>
             <div class="k">Config Path</div><div id="diagCfgPath">-</div>
+            <div class="k">Last Heartbeat</div><div id="infoHeartbeat">-</div>
+            <div class="k">Queued Events</div><div id="infoQueue">0</div>
+            <div class="k">Cloud Error</div><div id="infoError" class="log-err">-</div>
           </div>
 
-          <hr style="border:none;border-top:1px solid var(--border);margin:12px 0">
+          <hr style="border:none;border-top:1px solid var(--border);margin:14px 0">
+
+          <label class="field">
+            <span>neg.dev Server URL</span>
+            <input type="url" id="serverUrlInput" placeholder="https://neg.dev">
+          </label>
+          <label class="check-row">
+            <input type="checkbox" id="syncToggle">
+            <span>Enable cloud sync to neg.dev</span>
+          </label>
+          <div class="row">
+            <button id="saveCfgBtn" class="primary" type="button">Save Settings</button>
+            <button id="hbBtn" type="button">Test Heartbeat</button>
+          </div>
+          <div id="cfgMsg" class="msg"></div>
+
+          <hr style="border:none;border-top:1px solid var(--border);margin:14px 0">
 
           <div class="muted" style="font-size:11px;text-transform:uppercase;margin-bottom:6px">Exposure Simulator (No Hardware Required)</div>
           <div class="row">
@@ -350,34 +386,34 @@ export function renderAdminHtml(): string {
           <div id="simMsg" class="msg muted"></div>
         </div>
       </section>
-    </div>
 
-    <section class="card">
-      <div class="card-hd">
-        <div class="tabs">
-          <button type="button" class="tab active" data-tab="dialog">Parsed Dialog</button>
-          <button type="button" class="tab" data-tab="raw">Raw Hex</button>
-          <button type="button" class="tab" data-tab="exposures">Captured Exposures</button>
+      <section class="card">
+        <div class="card-hd">
+          <div class="tabs">
+            <button type="button" class="tab active" data-tab="dialog">Parsed Dialog</button>
+            <button type="button" class="tab" data-tab="raw">Raw Hex</button>
+            <button type="button" class="tab" data-tab="exposures">Captured Exposures</button>
+          </div>
+          <div class="row">
+            <button id="pauseStreamBtn" type="button">Pause Log</button>
+            <button id="clearLogBtn" type="button">Clear</button>
+            <a href="/api/capture/download"><button type="button">Download JSONL</button></a>
+          </div>
         </div>
-        <div class="row">
-          <button id="pauseStreamBtn" type="button">Pause Log</button>
-          <button id="clearLogBtn" type="button">Clear</button>
-          <a href="/api/capture/download"><button type="button">Download JSONL</button></a>
+        <div class="card-bd">
+          <div id="tab-dialog" class="log-box"></div>
+          <div id="tab-raw" class="log-box" style="display:none"></div>
+          <div id="tab-exposures" class="log-box" style="display:none">
+            <table>
+              <thead>
+                <tr><th>Time</th><th>Status</th><th>Slot</th><th>Grade</th><th>Planned</th><th>Actual</th><th>ΔD</th><th>Trigger</th></tr>
+              </thead>
+              <tbody id="expBody"></tbody>
+            </table>
+          </div>
         </div>
-      </div>
-      <div class="card-bd">
-        <div id="tab-dialog" class="log-box"></div>
-        <div id="tab-raw" class="log-box" style="display:none"></div>
-        <div id="tab-exposures" class="log-box" style="display:none">
-          <table>
-            <thead>
-              <tr><th>Time</th><th>Status</th><th>Slot</th><th>Grade</th><th>Planned</th><th>Actual</th><th>ΔD</th><th>Trigger</th></tr>
-            </thead>
-            <tbody id="expBody"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
+      </section>
+    </div>
   </main>
 
   <script>
@@ -385,10 +421,11 @@ export function renderAdminHtml(): string {
       const $ = (id) => document.getElementById(id);
       let activeTab = 'dialog';
       let paused = false;
+      let diagOpen = false;
       let claimTimer = null;
       let claimExpiresIso = null;
 
-      // Build 0–X half-zone bar (indices 0..20)
+      // Build 0-X half-zone bar (indices 0..20)
       const ZONE_ROMAN = ['0', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
       const ZONE_SLOTS = [];
       for (let i = 0; i <= 20; i++) {
@@ -431,7 +468,16 @@ export function renderAdminHtml(): string {
         localStorage.setItem('negdev_darkroom_red', document.body.classList.contains('darkroom') ? '1' : '0');
       });
 
-      // Tabs
+      // Diagnostics toggle (hidden by default)
+      $('diagToggleBtn').addEventListener('click', () => {
+        diagOpen = !diagOpen;
+        $('diagnosticsDrawer').style.display = diagOpen ? 'grid' : 'none';
+        $('diagToggleBtn').classList.toggle('active', diagOpen);
+        $('diagToggleBtn').textContent = diagOpen ? 'Hide Diagnostics' : 'Diagnostics';
+        $('diagToggleBtn').setAttribute('aria-expanded', String(diagOpen));
+      });
+
+      // Tabs inside Diagnostics
       document.querySelectorAll('.tab').forEach((btn) => {
         btn.addEventListener('click', () => {
           activeTab = btn.dataset.tab;
@@ -453,9 +499,9 @@ export function renderAdminHtml(): string {
       });
 
       function fmtSlot(slot) {
-        if (slot === null || slot === undefined) return 'Normal';
-        if (slot === '0') return 'B0 (Base)';
-        return 'Burn #' + slot;
+        if (slot === null || slot === undefined || String(slot).trim() === '') return '--';
+        if (String(slot) === '0') return 'BASE';
+        return 'BURN ' + slot;
       }
 
       function fmtClock(ms) {
@@ -521,10 +567,9 @@ export function renderAdminHtml(): string {
         if (!cloud) return;
         $('serialLabel').textContent = cloud.serialNumber || '-';
         $('infoSerial').textContent = cloud.serialNumber || '-';
-        $('infoToken').textContent = cloud.maskedToken || '(not configured)';
         $('infoQueue').textContent = String(cloud.queuedEventCount || 0);
         $('infoError').textContent = cloud.lastError || '-';
-        $('toolLabel').textContent = cloud.toolLabel || (cloud.darkroomToolId ? 'Tool #' + cloud.darkroomToolId : 'Unlinked');
+        $('toolLabel').textContent = cloud.toolLabel || (cloud.darkroomToolId ? 'Station #' + cloud.darkroomToolId : '');
 
         if (cloud.lastHeartbeatAtIso) {
           const dt = new Date(cloud.lastHeartbeatAtIso).toLocaleTimeString();
@@ -536,22 +581,38 @@ export function renderAdminHtml(): string {
 
         const dot = $('cloudDot');
         const badge = $('cloudBadge');
-        if (!cloud.configured || !cloud.enableCloudSync) {
+        if (!cloud.configured) {
           dot.className = 'dot warn';
-          badge.textContent = cloud.configured ? 'SYNC OFF' : 'UNLINKED';
+          badge.textContent = 'NOT PAIRED';
+        } else if (!cloud.enableCloudSync) {
+          dot.className = 'dot warn';
+          badge.textContent = 'SYNC OFF';
         } else if (cloud.connected) {
           dot.className = 'dot ok';
-          badge.textContent = 'NEG.DEV ONLINE';
+          badge.textContent = 'PAIRED';
         } else {
           dot.className = 'dot err';
-          badge.textContent = 'NEG.DEV OFFLINE';
+          badge.textContent = 'OFFLINE';
+        }
+
+        // Toggle streamlined paired vs unpaired views
+        $('unpairedView').style.display = cloud.configured ? 'none' : 'block';
+        $('pairedView').style.display = cloud.configured ? 'block' : 'none';
+
+        const errBanner = $('cloudErrorBanner');
+        if (cloud.lastError) {
+          errBanner.textContent = cloud.lastError;
+          errBanner.style.display = 'block';
+        } else {
+          errBanner.textContent = '';
+          errBanner.style.display = 'none';
         }
 
         const pairing = cloud.pairing || {};
-        if (pairing.active && pairing.claimCode) {
+        if (!cloud.configured && pairing.active && pairing.claimCode) {
           $('claimBox').style.display = 'block';
           $('claimCode').textContent = pairing.claimCode;
-          $('claimLink').href = (cloud.serverUrl || 'https://neg.dev') + '/enlarge';
+          $('claimLink').href = (cloud.serverUrl || 'https://neg.dev') + '/equip/darkrooms';
           claimExpiresIso = pairing.expiresAtIso;
           updateClaimCountdown();
           if (!claimTimer) {
@@ -565,8 +626,8 @@ export function renderAdminHtml(): string {
             claimTimer = null;
           }
           if (pairing.error) {
-            $('cfgMsg').textContent = pairing.error;
-            $('cfgMsg').className = 'msg log-err';
+            $('pairMsg').textContent = pairing.error;
+            $('pairMsg').className = 'msg log-err';
           }
         }
       }
@@ -602,7 +663,7 @@ export function renderAdminHtml(): string {
           sBadge.textContent = 'SIMULATOR';
         } else if (ports.length > 0) {
           sDot.className = 'dot ok';
-          sBadge.textContent = 'SERIAL OK';
+          sBadge.textContent = 'ACTIVE';
         } else {
           sDot.className = 'dot err';
           sBadge.textContent = 'NO SERIAL';
@@ -678,14 +739,10 @@ export function renderAdminHtml(): string {
       $('saveCfgBtn').addEventListener('click', async () => {
         const msg = $('cfgMsg');
         try {
-          const patch = {
+          const data = await postJson('/api/config', {
             serverUrl: $('serverUrlInput').value.trim(),
             enableCloudSync: $('syncToggle').checked,
-          };
-          const tok = $('tokenInput').value.trim();
-          if (tok) patch.deviceToken = tok;
-          const data = await postJson('/api/config', patch);
-          $('tokenInput').value = '';
+          });
           renderCloudStatus(data.cloud);
           msg.textContent = 'Settings saved.';
           msg.className = 'msg log-ok';
@@ -696,27 +753,28 @@ export function renderAdminHtml(): string {
       });
 
       $('pairStartBtn').addEventListener('click', async () => {
-        $('cfgMsg').textContent = 'Requesting claim code...';
-        $('cfgMsg').className = 'msg muted';
+        $('pairMsg').textContent = 'Requesting pairing code...';
+        $('pairMsg').className = 'msg muted';
         try {
           const data = await postJson('/api/pair/start');
           renderCloudStatus(data.cloud);
-          $('cfgMsg').textContent = '';
+          $('pairMsg').textContent = '';
         } catch (err) {
-          $('cfgMsg').textContent = err.message;
-          $('cfgMsg').className = 'msg log-err';
+          $('pairMsg').textContent = err.message;
+          $('pairMsg').className = 'msg log-err';
         }
       });
       $('pairCancelBtn').addEventListener('click', async () => {
         const data = await postJson('/api/pair/cancel');
         renderCloudStatus(data.cloud);
+        $('pairMsg').textContent = '';
       });
       $('unlinkBtn').addEventListener('click', async () => {
-        if (!confirm('Unlink this device from neg.dev?')) return;
+        if (!confirm('Unpair this bridge from neg.dev?')) return;
         const data = await postJson('/api/pair/unlink');
         renderCloudStatus(data.cloud);
-        $('cfgMsg').textContent = 'Device unlinked.';
-        $('cfgMsg').className = 'msg log-warn';
+        $('pairMsg').textContent = 'Bridge unpaired.';
+        $('pairMsg').className = 'msg log-warn';
       });
       $('hbBtn').addEventListener('click', async () => {
         $('cfgMsg').textContent = 'Sending heartbeat...';
@@ -768,8 +826,8 @@ export function renderAdminHtml(): string {
       }
 
       loadInitialStatus().then(connectSse).catch((err) => {
-        $('cfgMsg').textContent = 'Failed to load status: ' + err.message;
-        $('cfgMsg').className = 'msg log-err';
+        $('pairMsg').textContent = 'Failed to load status: ' + err.message;
+        $('pairMsg').className = 'msg log-err';
       });
       setInterval(() => {
         fetch('/api/status').then((r) => r.json()).then((d) => renderDiagnostics(d.diagnostics)).catch(() => {});
