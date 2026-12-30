@@ -11,19 +11,20 @@ See [`docs/heiland-com1-protocol.md`](docs/heiland-com1-protocol.md) for the ful
 1. **Headless Pi Zero 2 W (production logger)**
    - Raspberry Pi Zero 2 W running Raspberry Pi OS Lite (64-bit)
    - 3.3 V MAX3232 / MAX3232E RS-232 level shifter wired to the PL011 hardware UART (`/dev/ttyAMA0`, `GPIO 15` RXD) — `0.00%` baud error at `62500` bps
-   - Passive tap on `COM 1` Pin 3 (`CTRL_TX`, Controller → Comfort) and Pin 5 (`GND`), with Pin 2 passed straight through
+   - Passive tap on `COM 1` Pin 3 (`CTRL_TX`, Controller → Comfort) and Pin 5 (`GND`), with **Pin 2** (`COMF_TX`) and **Pin 4** (Comfort DC power) passed straight through
 2. **Pi 5 Development Bench (dual tap + e-Ink display)**
    - Dual USB-to-RS-232 adapters (e.g., FTDI FT232R on Pin 2 `COMF_TX`, Prolific PL2303 on Pin 3 `CTRL_TX`)
    - Optional Adafruit 2.13" Monochrome e-Ink Bonnet (`SSD1680B`) with hardware buttons `#5` (cycle baud) and `#6` (insert mark)
 
-> **Safety note:** Only tap the DB-9 **`COM 1`** port (`Pin 2`, `Pin 3`, `Pin 5`). Do **not** attach RS-232 hardware to the legacy DA-15 motorized filter / LED module port.
+> **Safety note:** Only tap the DB-9 **`COM 1`** port (`Pin 2`, `Pin 3`, `Pin 5`), and pass **Pin 4** straight through when a Comfort module is attached inline. **Do not** tap Pin 4 to power a Raspberry Pi, and do **not** attach RS-232 hardware to the legacy DA-15 motorized filter / LED module port.
 
 ## Passive Tap Wiring (`COM 1`, DB-9)
 
-| DB-9 Pin | Direction | Sniffer Label | Idle Voltage (vs. Pin 5) |
+| DB-9 Pin | Direction | Sniffer Label | Idle Voltage / Notes |
 | :-: | --- | --- | --- |
 | **Pin 2** | Comfort TX → Controller RX | `COMF_TX` | `~ -6 V` (pass-through on single-tap builds) |
 | **Pin 3** | Controller TX → Comfort RX | `CTRL_TX` | `~ -7 V` (primary logger tap) |
+| **Pin 4** | Controller → Comfort DC Power | `COMF_PWR` | Straight-through required to power inline Comfort module (`WHITE` on StarTech `MXT1002MBK`); **do not tap for Pi power** |
 | **Pin 5** | Signal Ground | `GND` | `0 V` |
 
 ## Custom `62500 8N1` Baud Rate
@@ -118,7 +119,7 @@ sudo systemctl restart neg-dev-heiland
 ## Local Admin Web UI (`http://<hostname>.local:3030`)
 
 The bridge includes a zero-dependency local admin interface served directly from the Pi:
-- **Live Enlarger Readout:** Grade, Time, Burn slot, Probe ΔD & stops, and a 19-LED Zone System bar.
+- **Live Enlarger Readout:** Grade, Time, Burn slot, Probe ΔD & stops, and a Zones `0 – X` (half-zone resolution) bar.
 - **Darkroom Red-Safe Mode:** One-click monochrome red palette for safe use under B&W paper safelight conditions.
 - **`neg.dev` Pairing & Settings:** Generate a 6-character claim code (`XXX-XXX`), paste a manual device token, toggle cloud sync, and inspect heartbeat status/RTT + queued event count.
 - **Wire Debugger & Simulator:** Tabbed live SSE stream (**Parsed Dialog**, **Raw Hex**, **Captured Exposures**), JSONL download, and built-in simulation scenarios (`Base + Burn`, `Zone + Density`, `Simulate Pause`) for testing without hardware attached.

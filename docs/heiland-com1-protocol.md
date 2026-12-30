@@ -23,9 +23,12 @@ COM 1 carries true bipolar RS-232 signaling. Observed with a passive inline DB-9
 | --- | --- | --- | --- | --- |
 | **Pin 2** | Comfort TX → Controller RX (`COMFORT --> CTRL`) | `COMF_TX` | **~ −6 V** | Drops to `0 V` when Comfort module is unplugged |
 | **Pin 3** | Controller TX → Comfort RX (`COMFORT <-- CTRL`) | `CTRL_TX` | **~ −7 V** | Remains live when Comfort module is unplugged |
+| **Pin 4** | Controller → Comfort DC Power (`DTR` pin) | `COMF_PWR` | DC supply rail | **Must pass straight through** (`WHITE` wire on StarTech `MXT1002MBK`) so an inline Comfort module powers up |
 | **Pin 5** | Signal Ground (`GND`) | `GND` | `0 V` | Common reference for both taps |
 
-Other DB-9 pins were not required for bidirectional communication between the controller and Comfort module and were left unconnected in the sniffer tap.
+> **Comfort module power note:** **Pin 4 must be passed straight through** (alongside Pins 2, 3, and 5) whenever a physical Comfort module is connected inline; without Pin 4, the Comfort module will not power up or send `S` (`0x53`) to enter Zone System mode. **Do not tap Pin 4 to power a Raspberry Pi** — the Splitgrade controller's internal rail is sized only for the low-power Comfort module, not a Pi's Wi-Fi current spikes.
+
+The remaining DB-9 pins (`1`, `6`, `7`, `8`, `9`) were not required for Comfort module power or bidirectional communication.
 
 ### 1.2 Serial Parameters
 
@@ -165,7 +168,7 @@ Wire format: `0x4C` followed by a greedy run of one or more bytes with bit 7 set
 ```text
   Bit:    7     6      5     4   3   2   1   0
         +---+-------+-----+---------------------+
-        | 1 | BLINK | OFF |   LED INDEX (1–19)  |
+        | 1 | BLINK | OFF |   LED INDEX (0–20)  |
         +---+-------+-----+---------------------+
 Mask:   0x80  0x40   0x20         0x1F
 ```
@@ -173,20 +176,27 @@ Mask:   0x80  0x40   0x20         0x1F
 | Bit(s) | Mask | Meaning |
 | --- | --- | --- |
 | Bit 7 | `0x80` | Always `1` (high-bit marker separating LED bytes from ASCII tokens) |
-| Bit 6 | `0x40` | `1` = Blink / over-range indicator (rendered as `#19*`), `0` = steady |
+| Bit 6 | `0x40` | `1` = Blink / over-range indicator (rendered as `IX½*`), `0` = steady |
 | Bit 5 | `0x20` | `1` = Turn LED **OFF**, `0` = Turn LED **ON** |
-| Bits 4–0 | `0x1F` | LED index (`#1`–`#19` observed) |
+| Bits 4–0 | `0x1F` | 0-indexed half-zone LED index (**`0`–`19`** observed on hardware; bitfield supports up to **`20`** = Zone `X`) |
+
+#### Zone Scale Mapping (`0 – X`, ½-stop resolution)
+
+- **Even indices (`0, 2, 4, …, 18, 20`):** Whole zones **`0, I, II, III, IV, V, VI, VII, VIII, IX, X`**.
+- **Odd indices (`1, 3, 5, …, 19`):** Half-zone ("in-between") steps **`0½, I½, II½, III½, IV½, V½, VI½, VII½, VIII½, IX½`** (for example, `index 11` = `V½`, halfway between Zone `V` and Zone `VI`).
+- `0x80` = `index 0` (Zone `0`).
 
 #### Observed LED Behavior
 - Streams continuously at ~`12–15 Hz` while the Zone bar is active.
-- Typical active frame lights **3 LEDs** (two steady anchors — shadow and highlight — plus one moving live probe cursor), e.g., `4C 81 92 90` → ON `#1, #18, #16`.
-- When the cursor moves, the controller sends an explicit OFF byte for the previous LED and the new ON set, e.g., `4C B0 81 92 8F` → OFF `#16`, ON `#1, #18, #15`.
-- Over-range/limit transitions toggle bit 6 (`blink`) on index `#19`:
-  - `0xB3` (`1011_0011`) = OFF `#19` (steady)
-  - `0xD3` (`1101_0011`) = ON `#19*` (blink)
-  - `0xF3` (`1111_0011`) = OFF `#19*` (blink)
-  - `0x93` (`1001_0011`) = ON `#19` (steady)
-- Multiple `L` tokens can appear back-to-back in a single frame, e.g., `4C 86 D3 93 4C FF` (ON `#6, #19*, #19`, then `clearAll`).
+- Typical active frame lights **3 LEDs** (two steady anchors — shadow and highlight — plus one moving live probe cursor), e.g., `4C 87 92 8B` → ON `7 (III½), 18 (IX), 11 (V½)`.
+- Highlight anchor typically sits at `index 18` (Zone `IX`).
+- When the cursor moves, the controller sends an explicit OFF byte for the previous LED and the new ON set, e.g., `4C B0 81 92 8F` → OFF `16 (VIII)`, ON `1 (0½), 18 (IX), 15 (VII½)`.
+- Over-range/limit transitions toggle bit 6 (`blink`) on `index 19` (`IX½`, representing `≥ Zone X`):
+  - `0xB3` (`1011_0011`) = OFF `19 (IX½)` (steady)
+  - `0xD3` (`1101_0011`) = ON `19 (IX½*)` (blink)
+  - `0xF3` (`1111_0011`) = OFF `19 (IX½*)` (blink)
+  - `0x93` (`1001_0011`) = ON `19 (IX½)` (steady)
+- Multiple `L` tokens can appear back-to-back in a single frame, e.g., `4C 86 D3 93 4C FF` (ON `6 (III), 19 (IX½*), 19 (IX½)`, then `clearAll`).
 
 ### 3.8 2-Byte Config / State Opcodes (`0x2C`, `0x2A`, `0x2B`, `0x1F`, `0x21`)
 
